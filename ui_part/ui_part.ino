@@ -377,6 +377,11 @@ void setup() {
   lvgl_port_unlock();
 
   encTimer = xTimerCreate("enc", 2, false, 0, sendTimerEvent);
+  esp_task_wdt_config_t c;
+  c.timeout_ms = 6000;
+  c.trigger_panic = true;
+  c.idle_core_mask = (1 << portNUM_PROCESSORS) - 1;
+  esp_task_wdt_reconfigure(&c);
   esp_task_wdt_add(NULL);  // Register UI Arduino task with the task watchdog
 }
 void ui_change_image(const uint16_t *new_img) {

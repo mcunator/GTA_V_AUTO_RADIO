@@ -398,15 +398,18 @@ void mp3Task(void *pvParameters) {
       taskYIELD();
     } else {
       noPlaying++;
-      if (isPlaying && noPlaying > 3) {
-        // Track ended: 3 × 5 ms = ~15 ms confirmation window before restart.
+      if (isPlaying && noPlaying > 300) {
+        // Track ended: 300 × 5 ms = ~1500 ms confirmation window before restart.
         // Previously this was 5 × 100 ms = 500 ms, causing a half-second gap.
         isPlaying = false;
         noPlaying = 0;
         sendTrackFinish();
       }
-      vTaskDelay(pdMS_TO_TICKS(5));  // Short yield when not playing
+      if(!isPlaying) {
+        vTaskDelay(pdMS_TO_TICKS(100));  // Short yield when not playing
+      }
     }
+    vTaskDelay(pdMS_TO_TICKS(5));  // Short yield when not playing
   }
 }
 void readFile(fs::FS &fs, const char *path, SavedState_t *s) {
@@ -489,6 +492,11 @@ void setup() {
 
   mp3EventQueue = xQueueCreate(10, sizeof(AudioEvent));
   mp3CmdQueue = xQueueCreate(10, sizeof(MP3Cmd_t));
+  esp_task_wdt_config_t c;
+  c.timeout_ms = 60000;
+  c.trigger_panic = true;
+  c.idle_core_mask = (1 << portNUM_PROCESSORS) - 1;
+  esp_task_wdt_reconfigure(&c);
   esp_task_wdt_add(NULL);  // Register the Arduino main task with the watchdog
   xTaskCreatePinnedToCore(mp3Task, "MP3", 8192, NULL, 5, NULL, 1);  // 8 KB stack
 }
