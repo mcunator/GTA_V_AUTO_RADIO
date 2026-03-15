@@ -8,6 +8,7 @@
 #include "esp_bt_main.h"
 #include "esp_gap_bt_api.h"
 #include "esp_avrc_api.h"
+#include "esp_task_wdt.h"
 
 #include "player_rpc.h"
 #include "SPIFFS.h"
@@ -323,12 +324,14 @@ void printDB() {
 }
 
 void mp3Task(void *pvParameters) {
+  esp_task_wdt_add(NULL);  // Register this task with the task watchdog
   MP3Cmd_t cmd;
   uint8_t noPlaying = 0;
   uint16_t lastFolder = 10000;
   while (1) {
+    esp_task_wdt_reset();  // Feed the watchdog every iteration
     if (!player || folderCount <= 0) {
-      delay(1000);
+      vTaskDelay(pdMS_TO_TICKS(100));  // Yield properly instead of blocking delay
       continue;
     }
 
@@ -390,15 +393,20 @@ void mp3Task(void *pvParameters) {
     }
     if (player->isRunning() && player->loop()) {
       noPlaying = 0;
+      // Audio running: yield minimally so other tasks on this core can run,
+      // but return ASAP to keep the A2DP buffer filled and prevent underruns.
+      taskYIELD();
     } else {
       noPlaying++;
-      if (isPlaying && noPlaying > 5) {
+      if (isPlaying && noPlaying > 3) {
+        // Track ended: 3 × 5 ms = ~15 ms confirmation window before restart.
+        // Previously this was 5 × 100 ms = 500 ms, causing a half-second gap.
         isPlaying = false;
+        noPlaying = 0;
         sendTrackFinish();
       }
-      delay(100);  // небольшая пауза
+      vTaskDelay(pdMS_TO_TICKS(5));  // Short yield when not playing
     }
-    delay(2);
   }
 }
 void readFile(fs::FS &fs, const char *path, SavedState_t *s) {
@@ -481,7 +489,8 @@ void setup() {
 
   mp3EventQueue = xQueueCreate(10, sizeof(AudioEvent));
   mp3CmdQueue = xQueueCreate(10, sizeof(MP3Cmd_t));
-  xTaskCreatePinnedToCore(mp3Task, "MP3", 4096, NULL, 5, NULL, 1);
+  esp_task_wdt_add(NULL);  // Register the Arduino main task with the watchdog
+  xTaskCreatePinnedToCore(mp3Task, "MP3", 8192, NULL, 5, NULL, 1);  // 8 KB stack
 }
 
 void playTrack(uint16_t index) {
@@ -542,6 +551,7 @@ void connectFlip(void) {
 }
 #define TRACK_STEP_TIME 120
 void loop() {
+  esp_task_wdt_reset();  // Feed the watchdog for the main Arduino task
   AudioEvent ev;
   if (!sdMounted) {
     folderCount = 0;

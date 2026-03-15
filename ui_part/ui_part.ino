@@ -8,6 +8,7 @@
 #include <images/disconnected.h>
 #include <images/powerup.h>
 #include <images/nosd.h>
+#include "esp_task_wdt.h"
 
 #include "player_rpc.h"
 
@@ -376,6 +377,7 @@ void setup() {
   lvgl_port_unlock();
 
   encTimer = xTimerCreate("enc", 2, false, 0, sendTimerEvent);
+  esp_task_wdt_add(NULL);  // Register UI Arduino task with the task watchdog
 }
 void ui_change_image(const uint16_t *new_img) {
   static lv_img_dsc_t my_img_dsc = { 0 };
@@ -389,6 +391,7 @@ void ui_change_image(const uint16_t *new_img) {
 }
 
 void loop() {
+  esp_task_wdt_reset();  // Feed the watchdog for the UI task
   if (current_screen == UI_LOADING && rpc_intercom_is_active()) {  // communication ready
     ui_show_player();
   } else if (current_screen != UI_LOADING && !rpc_intercom_is_active()) {  // communication error

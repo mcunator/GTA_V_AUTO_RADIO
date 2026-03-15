@@ -254,7 +254,7 @@ bool rpc_intercom_is_active(void) {
 
 static void rpc_handle_state_event(const RpcHeader* hdr, const uint8_t* p) {
   Packet_t * pp = (Packet_t *)p;
-  if(pp->type = _state) {
+  if(pp->type == _state) {
     ui_set_state(pp->state);
   }
 }
