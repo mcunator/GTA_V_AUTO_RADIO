@@ -81,10 +81,6 @@ uint32_t calc_payload_timeout_us(uint16_t payload_len) {
    HANDLERS
    ============================================================ */
 
-void send_state_event() {
-  rpc_send(RPC_EVENT, RPC_EVT_STATE_CHANGED,
-           &g_state, sizeof(g_state));
-}
 void commonOkResponse(const RpcHeader* hdr, uint8_t isOk = 1) {
   Packet_t r = { .type = _ack };
   r.isok.ok = isOk;
@@ -342,12 +338,20 @@ void rpc_rx_byte(BluetoothA2DPSource* src, uint8_t b) {
 /* ============================================================
    TASK
    ============================================================ */
+static uint32_t lastSendState = 0;
 void rpc_task(void* arg) {
   BluetoothA2DPSource* src = (BluetoothA2DPSource*)arg;
-  src->get_connection_state();
-  src->get_audio_state();
-  src->get_last_peer_address();
-  src->is_discovery_active();
+  PlayerState_t state = g_state;
+  fillStateData(src, &state);
+  if (memcmp(&state, &g_state, sizeof(PlayerState_t)) != 0 || millis() - lastSendState > 2000) {
+    Packet_t p;
+    p.type = _state;
+    p.state = state;
+    rpc_send(RPC_EVENT, RPC_EVT_STATE_CHANGED, &p, sizeof(PlayerState_t) + sizeof(PacketType_e), 0);
+    g_state = state;
+    lastSendState = millis();
+  }
+
   while (RPC_UART.available()) {
     rpc_rx_byte(src, RPC_UART.read());
   }
@@ -358,6 +362,16 @@ void rpc_task(void* arg) {
    ============================================================ */
 
 void rpc_init() {
+  g_state.bt = BT_OFF;
+  g_state.playback = PB_STOPPED;
+
+  g_state.sd_mounted = false;
+
+  g_state.has_data = false;
+  g_state.currentTime = 0;
+  g_state.trackTime = 0;
+  g_state.currentFolder = 0xFFFF;
+
 #define RXD2 16
 #define TXD2 17
   RPC_UART.setRxBufferSize(RPC_MAX_PAYLOAD);

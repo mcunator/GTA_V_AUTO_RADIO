@@ -65,10 +65,13 @@ typedef struct {
   BtState_e bt;
   PlaybackState_e playback;
   bool sd_mounted;
-  uint16_t currentFolder;
+  bool has_data;
+  uint32_t currentFolder;
+  uint32_t currentTime;
+  uint32_t trackTime;
 } PlayerState_t;
 
-struct  RpcHeader {
+struct RpcHeader {
   uint8_t magic;
   uint8_t version;
   uint16_t length;
@@ -77,11 +80,13 @@ struct  RpcHeader {
   uint8_t opcode;
 };
 
+
 typedef enum : uint8_t{
   _ack = 0,
   _imageChunk,
   _btConnect,
-  _btScan
+  _btScan,
+  _state
 } PacketType_e;
 
 struct ExecResult_t {
@@ -102,6 +107,7 @@ typedef struct {
     ImageChunk_t chunk;
     Connect_t bt;
     ScanItem_t scan;
+    PlayerState_t state;
     uint8_t raw[RPC_MAX_PAYLOAD];
   };
 } Packet_t;
@@ -138,6 +144,7 @@ void rpc_set_album_begin(void);
 void rpc_request_album_chunk(uint32_t offset, uint32_t len);
 void rpc_set_album_end(void);
 
+void rpc_schedule_album_request(void);
 void rpc_start_bt_scan(void);
 void rpc_get_bt_scan_list(void);
 void rpc_save_bt_item(uint8_t * mac);
@@ -148,6 +155,7 @@ void ui_change_image(const uint16_t *new_img);
 void ui_add_bt_item(ScanItem_t item);
 void ui_bt_list_begin_update(void);
 void ui_bt_list_end_update(int device_count);
+void ui_set_state(PlayerState_t state);
 
 void rpc_bt_poll_start(void);
 void rpc_bt_poll_stop(void);

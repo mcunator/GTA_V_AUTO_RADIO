@@ -165,11 +165,12 @@ static void album_fsm_tick(void) {
     albumState = ALBUM_IDLE;
   }
 }
-
-void handle_set_folder(const RpcHeader* hdr, const uint8_t* payload) {
-  /* Abort any in-progress transfer so stale responses are discarded */
+void rpc_schedule_album_request(void) {
   albumState       = ALBUM_IDLE;
   changedFolderTime = millis() + SCHEDULE_GET_ALBUM;
+}
+void handle_set_folder(const RpcHeader* hdr, const uint8_t* payload) {
+  rpc_schedule_album_request();
 }
 
 void handle_set_track(const RpcHeader* hdr, const uint8_t* payload) {
@@ -248,10 +249,14 @@ static uint32_t lastPingTime = 0;
 static int pingPckt = 0;
 static int pongPckt = 0;
 bool rpc_intercom_is_active(void) {
-  return pingPckt > 10 && abs(pingPckt - pongPckt) < 3;
+  return pingPckt > 10 && abs(pingPckt - pongPckt) < 20;
 }
 
 static void rpc_handle_state_event(const RpcHeader* hdr, const uint8_t* p) {
+  Packet_t * pp = (Packet_t *)p;
+  if(pp->type = _state) {
+    ui_set_state(pp->state);
+  }
 }
 
 void rpc_dispatch(const RpcHeader* hdr, const uint8_t* payload) {

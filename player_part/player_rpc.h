@@ -1,6 +1,6 @@
 #ifndef __PLAYER_RPC_HEADER
 #define __PLAYER_RPC_HEADER
-#define MAX_IMAGE_SIZE    (240*240/8)
+#define MAX_IMAGE_SIZE (240 * 240 / 8)
 #define MAX_SCAN_ITEMS 10
 #define BT_MAX_NAME_LEN 32
 #define BT_MAX_PRINTED_MAC_LEN 20
@@ -62,10 +62,13 @@ typedef struct {
   BtState_e bt;
   PlaybackState_e playback;
   bool sd_mounted;
-  uint16_t currentFolder;
+  bool has_data;
+  uint32_t currentFolder;
+  uint32_t currentTime;
+  uint32_t trackTime;
 } PlayerState_t;
 
-struct  RpcHeader {
+struct RpcHeader {
   uint8_t magic;
   uint8_t version;
   uint16_t length;
@@ -74,11 +77,13 @@ struct  RpcHeader {
   uint8_t opcode;
 };
 
-typedef enum : uint8_t{
+
+typedef enum : uint8_t {
   _ack = 0,
   _imageChunk,
   _btConnect,
-  _btScan
+  _btScan,
+  _state
 } PacketType_e;
 
 struct ExecResult_t {
@@ -99,6 +104,7 @@ typedef struct {
     ImageChunk_t chunk;
     Connect_t bt;
     ScanItem_t scan;
+    PlayerState_t state;
     uint8_t raw[RPC_MAX_PAYLOAD];
   };
 } Packet_t;
@@ -125,10 +131,11 @@ struct RpcRxContext {
 };
 
 void button_handler(uint8_t cmd, bool state);
-uint8_t * getCurrentAlbumFile(void);
+uint8_t *getCurrentAlbumFile(void);
 void bt_set_scan_state(uint8_t state);
 void bt_get_scan_list(uint8_t *listSize, ScanItem_t *list);
-void bt_set_to_connect(uint8_t * mac);
+void bt_set_to_connect(uint8_t *mac);
+void fillStateData(BluetoothA2DPSource *src, PlayerState_t *state);
 
 void rpc_init(void);
 void rpc_task(void *arg);

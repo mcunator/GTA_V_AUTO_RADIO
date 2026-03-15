@@ -86,6 +86,13 @@ static void DoubleClickCb(void *button_handle, void *usr_data) {
 static void LongPressStartCb(void *button_handle, void *usr_data) {
   sendEvent(LONG_gesture);
 }
+static PlayerState_t g_state;
+void ui_set_state(PlayerState_t state) {
+  if(g_state.currentFolder != state.currentFolder) {
+    rpc_schedule_album_request();
+  }
+  g_state = state;
+}
 
 lv_obj_t *create_new_screen(void) {
   lv_obj_t *scr = lv_obj_create(NULL);
@@ -132,9 +139,11 @@ static void create_loading_screen() {
 }
 
 void ui_show_loading() {
-  current_screen = UI_LOADING;
-  load_screen(screen_loading);
-  lv_img_set_src(spinner, &powerup);
+  if (current_screen != UI_LOADING) {
+    current_screen = UI_LOADING;
+    load_screen(screen_loading);
+    lv_img_set_src(spinner, &powerup);
+  }
 }
 
 
@@ -146,9 +155,11 @@ static void create_nosd_screen() {
 }
 
 void ui_show_no_sd() {
-  current_screen = UI_NO_SD;
-  load_screen(screen_no_sd);
-  lv_img_set_src(no_sd_image, &nosd);
+  if (current_screen != UI_NO_SD) {
+    current_screen = UI_NO_SD;
+    load_screen(screen_no_sd);
+    lv_img_set_src(no_sd_image, &nosd);
+  }
 }
 
 
@@ -165,20 +176,24 @@ static void create_player_screen() {
 
   bt_status = lv_img_create(screen_player);
   lv_obj_set_size(bt_status, 32, 32);
-  lv_obj_align(bt_status, LV_ALIGN_TOP_MID, 0, 10);
+  lv_obj_align(bt_status, LV_ALIGN_BOTTOM_MID, 0, -1);
 
 
-  //label_status = lv_label_create(screen_player);
-  //lv_label_set_text(label_status, "Stopped Stopped Stopped Stopped");
-  //lv_label_set_long_mode(label_status, LV_LABEL_LONG_SCROLL_CIRCULAR);
-  //lv_obj_set_style_text_color(label_status, lv_color_white(), LV_PART_MAIN);
-  //lv_obj_set_size(label_status, UI_w * 3 / 4, 20);
-  //lv_obj_align(label_status, LV_ALIGN_TOP_MID, 0, 50);
+  label_status = lv_label_create(screen_player);
+  lv_label_set_text(label_status, "");
+  lv_obj_set_style_text_align(label_status, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_size(label_status, UI_w * 3 / 4, 20);
+  lv_obj_set_style_text_color(label_status, lv_color_white(), LV_PART_MAIN);
+  lv_obj_set_style_bg_color(label_status, lv_color_black(), 0);
+  lv_obj_set_style_bg_opa(label_status, LV_OPA_COVER, 0);
+  lv_obj_align(label_status, LV_ALIGN_BOTTOM_MID, 0, -33);
 }
 
 void ui_show_player() {
-  current_screen = UI_PLAYER;
-  load_screen(screen_player);
+  if (current_screen != UI_PLAYER) {
+    current_screen = UI_PLAYER;
+    load_screen(screen_player);
+  }
 }
 
 /* ============================================================
@@ -196,7 +211,7 @@ static void create_bt_screen(void) {
 
 /* Appends the "Remove paired devices" button at the tail of bt_list. */
 static void ui_bt_add_remove_btn(void) {
-  lv_obj_t * removeAll = lv_btn_create(bt_list);
+  lv_obj_t *removeAll = lv_btn_create(bt_list);
   lv_obj_add_flag(removeAll, LV_OBJ_FLAG_CHECKABLE);
   lv_obj_set_width(removeAll, lv_pct(100));
 
@@ -292,23 +307,24 @@ void ui_bt_list_clear(void) {
 }
 
 void ui_show_bt_list(void) {
-  lvgl_port_lock(-1);
-  /* Wipe any stale list content from a previous visit. */
-  uint32_t count = lv_obj_get_child_cnt(bt_list);
-  for (uint32_t i = 0; i < count; i++) {
-    lv_obj_t *child = lv_obj_get_child(bt_list, i);
-    if (child->user_data) lv_mem_free(child->user_data);
+  if (current_screen != UI_BT) {
+    lvgl_port_lock(-1);
+    /* Wipe any stale list content from a previous visit. */
+    uint32_t count = lv_obj_get_child_cnt(bt_list);
+    for (uint32_t i = 0; i < count; i++) {
+      lv_obj_t *child = lv_obj_get_child(bt_list, i);
+      if (child->user_data) lv_mem_free(child->user_data);
+    }
+    lv_obj_clean(bt_list);
+    ui_bt_add_remove_btn();  // removeAll is the only entry until scan results arrive
+    bt_selected_item = -1;
+    ui_update_bt_list_selection();
+    lvgl_port_unlock();
+
+    current_screen = UI_BT;
+    load_screen(screen_bt);
   }
-  lv_obj_clean(bt_list);
-  ui_bt_add_remove_btn();  // removeAll is the only entry until scan results arrive
-  bt_selected_item = -1;
-  ui_update_bt_list_selection();
-  lvgl_port_unlock();
-
-  current_screen = UI_BT;
-  load_screen(screen_bt);
 }
-
 
 void ui_init() {
   create_loading_screen();
@@ -361,8 +377,6 @@ void setup() {
 
   encTimer = xTimerCreate("enc", 2, false, 0, sendTimerEvent);
 }
-
-
 void ui_change_image(const uint16_t *new_img) {
   static lv_img_dsc_t my_img_dsc = { 0 };
   my_img_dsc.header.always_zero = 0;
@@ -384,11 +398,14 @@ void loop() {
     while (xQueueReceive(gesturesQueue, &g, 0) == pdPASS) {
     }
 
-    if (g != NO_gesture) {
       switch (current_screen) {
         case UI_NONE:
         case UI_LOADING:
+          break;
         case UI_NO_SD:
+          if(g_state.sd_mounted && g_state.has_data) {
+              ui_show_player();
+          }
           break;
 
         case UI_PLAYER:
@@ -402,6 +419,26 @@ void loop() {
               rpc_start_bt_scan();
               rpc_bt_poll_start();
               break;
+            default:
+             if(!g_state.sd_mounted || !g_state.has_data) {
+                ui_show_no_sd();
+             } else {
+                if(g_state.bt == BT_CONNECTED) {
+                  lv_img_set_src(bt_status, &connected);
+                } else  {
+                  lv_img_set_src(bt_status, &disconnected);
+                }
+                if(g_state.playback == PB_STOPPED) {
+                  lv_label_set_text(label_status, "Pause");
+                } else {
+                  #define TIME_STR "%02d:%02d:%02d"
+                  #define TIME_FMT(t)  t / 3600, (t % 3600) / 60, t % 60
+                    char durationTxt[128] = "";
+                    sprintf(durationTxt, TIME_STR " / " TIME_STR, TIME_FMT(g_state.currentTime), TIME_FMT(g_state.trackTime));
+                   lv_label_set_text(label_status, durationTxt);
+                }
+             }
+            break;
           }
           break;
 
@@ -447,7 +484,6 @@ void loop() {
               break;
           }
           break;
-      }
     }
   }
 

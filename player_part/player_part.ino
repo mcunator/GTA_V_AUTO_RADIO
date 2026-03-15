@@ -26,6 +26,8 @@ AudioOutputA2DP *a2dp;
 #define PATH_LEN 128
 
 #define DEFAULT_BUFFESR_SIZE (4096)
+const uint32_t bytes_per_sec = 176400;
+
 typedef struct {
   char path[PATH_LEN];
   uint32_t file_size;
@@ -41,13 +43,14 @@ typedef struct {
   uint32_t folder;
 } SavedState_t;
 
-#define TIME_STR    "%02d:%02d:%02d"
-#define TIME_FMT(t)     t / 3600, (t % 3600) / 60, t % 60
+#define TIME_STR "%02d:%02d:%02d"
+#define TIME_FMT(t) t / 3600, (t % 3600) / 60, t % 60
 
 static Folder folders[MAX_FOLDERS] = { 0 };
 static uint32_t startPlayingTime = 0;
 static int32_t additionalTimeOffset = 0;
-static SavedState_t lastSaved = {0};
+static uint32_t trackDuration_s = 0;
+static SavedState_t lastSaved = { 0 };
 
 QueueHandle_t mp3EventQueue;
 QueueHandle_t mp3CmdQueue;
@@ -93,6 +96,42 @@ void sendTrackFinish() {
   ev.folder = currentFolder;
   xQueueSend(mp3EventQueue, &ev, 0);
 }
+
+static uint32_t timeZero = 0;
+uint32_t nowTime() {
+  return millis() / 1000 + timeZero + additionalTimeOffset;
+}
+
+void fillStateData(BluetoothA2DPSource *src, PlayerState_t *state) {
+  if (esp_bt_gap_get_bond_device_num() > 0) {
+    switch (src->get_connection_state()) {
+      case ESP_A2D_CONNECTION_STATE_CONNECTING:
+        state->bt = BT_CONNECTING;
+        break;
+      case ESP_A2D_CONNECTION_STATE_DISCONNECTED:
+      case ESP_A2D_CONNECTION_STATE_DISCONNECTING:
+        state->bt = BT_IDLE;
+        break;
+      case ESP_A2D_CONNECTION_STATE_CONNECTED:
+        state->bt = BT_CONNECTED;
+        break;
+    }
+  } else {
+    state->bt = BT_NO_DEVICE;
+    if (src->is_discovery_active()) {
+      state->bt = BT_DISCOVERING;
+    }
+  }
+  state->playback = isPlaying ? PB_PLAYING : PB_STOPPED;
+  state->sd_mounted = sdMounted;
+  state->has_data = folderCount > 0;
+  if(isPlaying && trackDuration_s) {
+    state->currentTime = nowTime() % trackDuration_s;
+    state->trackTime = trackDuration_s;
+    state->currentFolder = currentFolder;
+  }
+}
+
 void sendTrackStop() {
   AudioEvent ev;
   ev.type = EVT_AVRCP_STOP;
@@ -130,10 +169,6 @@ void button_handler(uint8_t cmd, bool state) {
   }
 
   xQueueSend(mp3EventQueue, &ev, 0);
-}
-static uint32_t timeZero = 0;
-uint32_t nowTime() {
-  return millis() / 1000 + timeZero;
 }
 
 static char *bda2str(esp_bd_addr_t bda, char *str, size_t size) {
@@ -292,75 +327,76 @@ void mp3Task(void *pvParameters) {
   uint8_t noPlaying = 0;
   uint16_t lastFolder = 10000;
   while (1) {
-    if (waw) {
-      while (xQueueReceive(mp3CmdQueue, &cmd, 0) == pdPASS) {
-        switch (cmd.type) {
-          case MP3_PLAY:
-            {
-              if (folders[cmd.folder].track.file_size > 0) {
-                Track *t = &folders[cmd.folder].track;
-                if (waw->isRunning()) waw->stop();
-                if (!file) {
-                  file = new AudioFileSourceSD(t->path);
-                } else {
-                  file->close();
-                }
-                if (cmd.folder != lastFolder) {
-                  lastFolder = cmd.folder;
-                  File image = SD.open(folders[cmd.folder].image);
-                  memset(precachedImage, 0, sizeof(precachedImage));
-                  if (image) {
-                    uint16_t color[480];
-                    int size = image.size() / 2;
-                    int imIndx = 0;
-                    for (int i = 0; i < size;) {
-                      int readed = image.readBytes((char *)&color, sizeof(color));
-                      for (int j = 0; j < readed / 2; j++, i++) {
-                        precachedImage[i / 8] |= color[j] == 0xFFFF ? (1 << (i % 8)) : 0;
-                      }
+    if (!waw || folderCount <= 0) {
+      delay(1000);
+      continue;
+    }
+
+    while (xQueueReceive(mp3CmdQueue, &cmd, 0) == pdPASS) {
+      switch (cmd.type) {
+        case MP3_PLAY:
+          {
+            if (folders[cmd.folder].track.file_size > 0) {
+              Track *t = &folders[cmd.folder].track;
+              if (waw->isRunning()) waw->stop();
+              if (!file) {
+                file = new AudioFileSourceSD(t->path);
+              } else {
+                file->close();
+              }
+              if (cmd.folder != lastFolder) {
+                lastFolder = cmd.folder;
+                File image = SD.open(folders[cmd.folder].image);
+                memset(precachedImage, 0, sizeof(precachedImage));
+                if (image) {
+                  uint16_t color[480];
+                  int size = image.size() / 2;
+                  int imIndx = 0;
+                  for (int i = 0; i < size;) {
+                    int readed = image.readBytes((char *)&color, sizeof(color));
+                    for (int j = 0; j < readed / 2; j++, i++) {
+                      precachedImage[i / 8] |= color[j] == 0xFFFF ? (1 << (i % 8)) : 0;
                     }
-                    image.close();
                   }
-                }
-                file->open(t->path);
-                file->setBuffetSize(DEFAULT_BUFFESR_SIZE);
-                const uint32_t bytes_per_sec = 176400;
-                uint32_t elapsed_s = nowTime() + additionalTimeOffset;
-                uint32_t duration_s = t->file_size / bytes_per_sec;
-                uint32_t play_s = elapsed_s % duration_s;
-                uint32_t offset = bytes_per_sec * play_s;
-                Serial.printf("Track path %s offset %d " TIME_STR " " TIME_STR "\n", t->path, offset / 1024, TIME_FMT(play_s), TIME_FMT(duration_s));
-
-                waw->begin(file, a2dp);
-                file->seek(offset, SEEK_SET);
-                if (!isPlaying) {
-                  isPlaying = true;
+                  image.close();
                 }
               }
-            }
-            break;
+              file->open(t->path);
+              file->setBuffetSize(DEFAULT_BUFFESR_SIZE);
+              trackDuration_s = t->file_size / bytes_per_sec;
+              uint32_t play_s = nowTime() % trackDuration_s;
+              uint32_t offset = bytes_per_sec * play_s;
+              Serial.printf("Track path %s offset %d " TIME_STR " " TIME_STR "\n", t->path, offset / 1024, TIME_FMT(play_s), TIME_FMT(trackDuration_s));
 
-          case MP3_PAUSE:
-          case MP3_STOP:
-            if (waw->isRunning()) {
-              waw->stop();
-              if (isPlaying) {
-                isPlaying = false;
+              waw->begin(file, a2dp);
+              file->seek(offset, SEEK_SET);
+              if (!isPlaying) {
+                isPlaying = true;
               }
             }
-            break;
-        }
+          }
+          break;
+
+        case MP3_PAUSE:
+        case MP3_STOP:
+          if (waw->isRunning()) {
+            waw->stop();
+            if (isPlaying) {
+              isPlaying = false;
+            }
+          }
+          break;
       }
-      if (waw->isRunning() && waw->loop()) {
-        noPlaying = 0;
-      } else {
-        noPlaying++;
-        if (isPlaying && noPlaying > 5) {
-          isPlaying = false;
-          sendTrackFinish();
-        }
-        delay(100);  // небольшая пауза
+    }
+    if (waw->isRunning() && waw->loop()) {
+      noPlaying = 0;
+    } else {
+      noPlaying++;
+      if (isPlaying && noPlaying > 5) {
+        isPlaying = false;
+        sendTrackFinish();
       }
+      delay(100);  // небольшая пауза
     }
     delay(2);
   }
@@ -371,7 +407,7 @@ void readFile(fs::FS &fs, const char *path, SavedState_t *s) {
     Serial.println("Failed to open file for reading");
     return;
   }
-  if(file.readBytes((char *)s, sizeof(SavedState_t)) != sizeof(SavedState_t)) {
+  if (file.readBytes((char *)s, sizeof(SavedState_t)) != sizeof(SavedState_t)) {
     memset(s, 0, sizeof(SavedState_t));
   }
   file.close();
@@ -384,7 +420,7 @@ void writeFile(fs::FS &fs, const char *path, SavedState_t s) {
     return;
   }
   if (file.write((uint8_t *)&s, sizeof(s))) {
-     Serial.println("Success writing");
+    Serial.println("Success writing");
   } else {
     Serial.println("Write failed");
   }
@@ -412,7 +448,7 @@ void setup() {
 
   if (SPIFFS.begin(true)) {
     readFile(SPIFFS, "/time.txt", &lastSaved);
-    lastSaved.time = lastSaved.time % (24*3600);
+    lastSaved.time = lastSaved.time % (24 * 3600);
     timeZero = lastSaved.time;
     Serial.printf("Saved_time: " TIME_STR "\n", TIME_FMT(lastSaved.time));
     currentFolder = lastSaved.folder < folderCount ? lastSaved.folder : 0;
@@ -508,14 +544,14 @@ void connectFlip(void) {
 void loop() {
   AudioEvent ev;
   if (isPlaying) {
-    if (nowTime() + additionalTimeOffset - lastSaved.time > TRACK_STEP_TIME || lastSaved.folder != currentFolder) {
-      lastSaved.time = nowTime() + additionalTimeOffset;
+    if (nowTime() - lastSaved.time > TRACK_STEP_TIME || lastSaved.folder != currentFolder) {
+      lastSaved.time = nowTime();
       lastSaved.folder = currentFolder;
       writeFile(SPIFFS, "/time.txt", lastSaved);
     }
   }
 
-  if(xQueueReceive(mp3EventQueue, &ev, 0) == pdPASS) {
+  while (xQueueReceive(mp3EventQueue, &ev, 0) == pdPASS) {
     switch (ev.type) {
       case EVT_TRACK_FINISHED:
         if (startPlayingTime == 0) {
@@ -540,7 +576,7 @@ void loop() {
         if (additionalTimeOffset - TRACK_STEP_TIME + startPlayingTime > 0) {
           additionalTimeOffset -= TRACK_STEP_TIME;
         }
-        playTrack(currentFolder);       
+        playTrack(currentFolder);
         break;
       case EVT_AVRCP_NEXT_FOLDER:
         playTrack((currentFolder + 1) % folderCount);
