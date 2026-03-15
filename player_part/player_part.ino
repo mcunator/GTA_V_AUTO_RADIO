@@ -12,7 +12,7 @@
 #include "player_rpc.h"
 #include "SPIFFS.h"
 
-AudioGeneratorWAV *waw;
+AudioGeneratorWAV *player;
 AudioFileSourceSD *file;
 AudioOutputA2DP *a2dp;
 
@@ -270,10 +270,10 @@ void discovery_mode_callback(esp_bt_gap_discovery_state_t discoveryMode) {
   }
 }
 
-bool isMP3(String name) {
+bool isTrack(String name) {
   return name.endsWith(".wav");
 }
-bool isImage(String name) {
+bool isAlbumCover(String name) {
   return name.endsWith(".cover");
 }
 
@@ -294,11 +294,11 @@ void scanSD() {
 
       } else {
         String name = file.name();
-        if (isMP3(name)) {
+        if (isTrack(name)) {
           f.track.file_size = file.size();
           strcpy(f.track.path, file.path());
         }
-        if (isImage(name) && f.image[0] == 0) {
+        if (isAlbumCover(name) && f.image[0] == 0) {
           strcpy(f.image, file.path());
         }
       }
@@ -327,7 +327,7 @@ void mp3Task(void *pvParameters) {
   uint8_t noPlaying = 0;
   uint16_t lastFolder = 10000;
   while (1) {
-    if (!waw || folderCount <= 0) {
+    if (!player || folderCount <= 0) {
       delay(1000);
       continue;
     }
@@ -338,7 +338,7 @@ void mp3Task(void *pvParameters) {
           {
             if (folders[cmd.folder].track.file_size > 0) {
               Track *t = &folders[cmd.folder].track;
-              if (waw->isRunning()) waw->stop();
+              if (player->isRunning()) player->stop();
               if (!file) {
                 file = new AudioFileSourceSD(t->path);
               } else {
@@ -368,7 +368,7 @@ void mp3Task(void *pvParameters) {
               uint32_t offset = bytes_per_sec * play_s;
               Serial.printf("Track path %s offset %d " TIME_STR " " TIME_STR "\n", t->path, offset / 1024, TIME_FMT(play_s), TIME_FMT(trackDuration_s));
 
-              waw->begin(file, a2dp);
+              player->begin(file, a2dp);
               file->seek(offset, SEEK_SET);
               if (!isPlaying) {
                 isPlaying = true;
@@ -379,8 +379,8 @@ void mp3Task(void *pvParameters) {
 
         case MP3_PAUSE:
         case MP3_STOP:
-          if (waw->isRunning()) {
-            waw->stop();
+          if (player->isRunning()) {
+            player->stop();
             if (isPlaying) {
               isPlaying = false;
             }
@@ -388,7 +388,7 @@ void mp3Task(void *pvParameters) {
           break;
       }
     }
-    if (waw->isRunning() && waw->loop()) {
+    if (player->isRunning() && player->loop()) {
       noPlaying = 0;
     } else {
       noPlaying++;
@@ -476,8 +476,8 @@ void setup() {
   a2dp->source()->set_local_name("GTA_V_Radio");
 
   // --- MP3 ---
-  waw = new AudioGeneratorWAV();
-  waw->SetBufferSize(DEFAULT_BUFFESR_SIZE);
+  player = new AudioGeneratorWAV();
+  player->SetBufferSize(DEFAULT_BUFFESR_SIZE);
 
   mp3EventQueue = xQueueCreate(10, sizeof(AudioEvent));
   mp3CmdQueue = xQueueCreate(10, sizeof(MP3Cmd_t));
@@ -543,6 +543,15 @@ void connectFlip(void) {
 #define TRACK_STEP_TIME 120
 void loop() {
   AudioEvent ev;
+  if (!sdMounted) {
+    folderCount = 0;
+    if (SD.begin(SD_CS)) {
+      sdMounted = true;
+      Serial.println("SD mounted");
+      scanSD();
+      printDB();
+    }
+  }
   if (isPlaying) {
     if (nowTime() - lastSaved.time > TRACK_STEP_TIME || lastSaved.folder != currentFolder) {
       lastSaved.time = nowTime();

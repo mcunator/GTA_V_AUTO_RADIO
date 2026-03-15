@@ -60,9 +60,9 @@ void rpc_send(uint8_t type,
   crc = rpc_crc16((uint8_t*)&hdr, sizeof(hdr));
   if (len) crc = rpc_crc16((uint8_t*)payload, len, crc);
   send_arr((uint8_t*)&crc, sizeof(crc));
-  if (type != RPC_PONG) {
-    Serial.printf("%d SENT PCKT %02X|%02X|%02x\n", millis(), type, opcode, len);
-  }
+  //if (type != RPC_PONG) {
+  //  Serial.printf("%d SENT PCKT %02X|%02X|%02x\n", millis(), type, opcode, len);
+  //}
 }
 
 /* ============================================================
@@ -233,7 +233,7 @@ void rpc_dispatch(BluetoothA2DPSource* src, const RpcHeader* hdr, const uint8_t*
     return;
   }
 
-  Serial.printf("%d RECV PCKT %02X|%02X|%02X|%02X\n", millis(), hdr->type, hdr->opcode, hdr->length, payload ? payload[0] : 0);
+  //Serial.printf("%d RECV PCKT %02X|%02X|%02X|%02X\n", millis(), hdr->type, hdr->opcode, hdr->length, payload ? payload[0] : 0);
 
   if (hdr->type != RPC_CMD)
     return;
@@ -278,7 +278,7 @@ void rpc_rx_byte(BluetoothA2DPSource* src, uint8_t b) {
 
         if (rx.hdr.magic != RPC_MAGIC || rx.hdr.version != RPC_VERSION || rx.hdr.length > RPC_MAX_PAYLOAD) {
           rx.state = RX_WAIT_MAGIC;
-          Serial.println("RX ERR 1");
+          //Serial.println("RX ERR 1");
           break;
         }
 
@@ -297,7 +297,7 @@ void rpc_rx_byte(BluetoothA2DPSource* src, uint8_t b) {
     case RX_PAYLOAD:
       if (millis() > rx.payload_deadline) {
         rx.state = RX_WAIT_MAGIC;
-        Serial.printf("RX ERR 2 %d/%d\n", rx.hdr.length, rx.payload_pos);
+        //Serial.printf("RX ERR 2 %d/%d\n", rx.hdr.length, rx.payload_pos);
         break;
       }
 
@@ -326,7 +326,7 @@ void rpc_rx_byte(BluetoothA2DPSource* src, uint8_t b) {
         if (crc_rx == crc_calc) {
           rpc_dispatch(src, &rx.hdr, rx.payload);
         } else {
-          Serial.println("RX ERR 3");
+          //Serial.println("RX ERR 3");
         }
 
         rx.state = RX_WAIT_MAGIC;
