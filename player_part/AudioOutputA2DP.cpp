@@ -35,7 +35,7 @@ int32_t feedBT(Frame *frame, int32_t frame_count) {
   int needsWait = 0;
 
   while (diff < frame_count) {
-    delay(5);
+    vTaskDelay(pdMS_TO_TICKS(2));
     diff = (A2DP_BUFFER_SIZE + writePtr - readPtr) % A2DP_BUFFER_SIZE;
     needsWait++;
     // No data for 20ms, feed silence
@@ -56,7 +56,7 @@ int32_t feedBT(Frame *frame, int32_t frame_count) {
       break;
     }
   }
-  return frame_count;
+  return framedata;
 }
 
 BluetoothA2DPSource *AudioOutputA2DP::source() {
@@ -105,6 +105,7 @@ bool AudioOutputA2DP::ConsumeSample(int16_t sample[2]) {
   samples++;
   return true;
 }
+
 
 
 

@@ -23,7 +23,7 @@
 #include "AudioOutput.h"
 #include <BluetoothA2DPSource.h>
 #include "AudioTools.h"
-#define A2DP_BUFFER_SIZE (2048)
+#define A2DP_BUFFER_SIZE (4096)
 
 class AudioOutputA2DP : public AudioOutput
 {
@@ -36,9 +36,10 @@ class AudioOutputA2DP : public AudioOutput
     virtual bool stop() override;
 
     int GetSamples() { return samples; }
+    bool filled;
     BluetoothA2DPSource * source();
   protected:
     int samples;
-    bool filled;
+
 
 };

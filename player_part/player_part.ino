@@ -126,7 +126,7 @@ void fillStateData(BluetoothA2DPSource *src, PlayerState_t *state) {
   state->playback = isPlaying ? PB_PLAYING : PB_STOPPED;
   state->sd_mounted = sdMounted;
   state->has_data = folderCount > 0;
-  if(isPlaying && trackDuration_s) {
+  if (isPlaying && trackDuration_s) {
     state->currentTime = nowTime() % trackDuration_s;
     state->trackTime = trackDuration_s;
     state->currentFolder = currentFolder;
@@ -382,34 +382,30 @@ void mp3Task(void *pvParameters) {
 
         case MP3_PAUSE:
         case MP3_STOP:
+          if (isPlaying) {
+            isPlaying = false;
+          }
           if (player->isRunning()) {
             player->stop();
-            if (isPlaying) {
-              isPlaying = false;
-            }
           }
           break;
       }
     }
     if (player->isRunning() && player->loop()) {
       noPlaying = 0;
-      // Audio running: yield minimally so other tasks on this core can run,
-      // but return ASAP to keep the A2DP buffer filled and prevent underruns.
-      taskYIELD();
+      while (player->isRunning() && player->loop() && !a2dp->filled);
     } else {
       noPlaying++;
       if (isPlaying && noPlaying > 300) {
-        // Track ended: 300 × 5 ms = ~1500 ms confirmation window before restart.
-        // Previously this was 5 × 100 ms = 500 ms, causing a half-second gap.
         isPlaying = false;
         noPlaying = 0;
         sendTrackFinish();
       }
-      if(!isPlaying) {
-        vTaskDelay(pdMS_TO_TICKS(100));  // Short yield when not playing
+      if (!isPlaying) {
+        vTaskDelay(pdMS_TO_TICKS(100)); 
       }
     }
-    vTaskDelay(pdMS_TO_TICKS(5));  // Short yield when not playing
+    vTaskDelay(pdMS_TO_TICKS((A2DP_BUFFER_SIZE * 1000) / bytes_per_sec));
   }
 }
 void readFile(fs::FS &fs, const char *path, SavedState_t *s) {
@@ -445,7 +441,7 @@ void setup() {
 
   // --- SD ---
   SPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
-  SPI.setFrequency(50000000);
+  SPI.setFrequency(25000000);
 
   if (!sdMounted) {
     folderCount = 0;
@@ -455,15 +451,18 @@ void setup() {
       scanSD();
       printDB();
     }
+    if(sdMounted) {
+      if (SPIFFS.begin(true)) {
+        readFile(SPIFFS, "/time.txt", &lastSaved);
+        lastSaved.time = lastSaved.time % (24 * 3600);
+        timeZero = lastSaved.time;
+        Serial.printf("Saved_time: " TIME_STR "\n", TIME_FMT(lastSaved.time));
+        currentFolder = lastSaved.folder < folderCount ? lastSaved.folder : 0;
+      }
+    }
   }
 
-  if (SPIFFS.begin(true)) {
-    readFile(SPIFFS, "/time.txt", &lastSaved);
-    lastSaved.time = lastSaved.time % (24 * 3600);
-    timeZero = lastSaved.time;
-    Serial.printf("Saved_time: " TIME_STR "\n", TIME_FMT(lastSaved.time));
-    currentFolder = lastSaved.folder < folderCount ? lastSaved.folder : 0;
-  }
+  
   esp_err_t ret;
   ret = esp_bt_controller_mem_release(ESP_BT_MODE_BLE);
   Serial.printf("mem_release BLE: %s\n", esp_err_to_name(ret));
@@ -497,8 +496,8 @@ void setup() {
   c.trigger_panic = true;
   c.idle_core_mask = (1 << portNUM_PROCESSORS) - 1;
   esp_task_wdt_reconfigure(&c);
-  esp_task_wdt_add(NULL);  // Register the Arduino main task with the watchdog
-  xTaskCreatePinnedToCore(mp3Task, "MP3", 8192, NULL, 5, NULL, 1);  // 8 KB stack
+  esp_task_wdt_add(NULL);                                           // Register the Arduino main task with the watchdog
+  xTaskCreatePinnedToCore(mp3Task, "MP3", 4056, NULL, 5, NULL, 1);  // 8 KB stack
 }
 
 void playTrack(uint16_t index) {
@@ -584,8 +583,10 @@ void loop() {
         if (startPlayingTime == 0) {
           startPlayingTime = nowTime();
         }
-        Serial.printf("Track %d finished\n", ev.folder);
-        playTrack(currentFolder);
+        if(connected) {
+          Serial.printf("Track %d finished\n", ev.folder);
+          playTrack(currentFolder);
+        }
         break;
       case EVT_AVRCP_PLAY:
         playTrack(currentFolder);

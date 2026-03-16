@@ -59,9 +59,9 @@ void rpc_send(uint8_t type,
   crc = rpc_crc16((uint8_t*)&hdr, sizeof(hdr));
   if (len) crc = rpc_crc16((uint8_t*)payload, len, crc);
   send_arr((uint8_t*)&crc, sizeof(crc));
-  if (type != RPC_PING) {
-    Serial.printf("%d SENT PCKT %02X|%02X|%02x\n", millis(), type, opcode, len);
-  }
+  //if (type != RPC_PING) {
+  //  Serial.printf("%d SENT PCKT %02X|%02X|%02x\n", millis(), type, opcode, len);
+  //}
 }
 uint32_t calc_payload_timeout_us(uint16_t payload_len) {
   return payload_len * 10;
@@ -190,12 +190,12 @@ void handle_bt_get_scan(const RpcHeader* hdr, const uint8_t * payload) {
   Packet_t * pckt = (Packet_t *)payload;
   if(pckt->type == _btScan) {
     int count = (hdr->length - sizeof(PacketType_e)) / sizeof(ScanItem_t);
-    Serial.printf("Count %d\n", count);
+    //Serial.printf("Count %d\n", count);
     ScanItem_t *scan = &pckt->scan;
     ui_bt_list_begin_update();
     for(int i = 0; i < count; i++) {
       ui_add_bt_item(scan[i]);
-      Serial.printf("%d %s " MAC_STR " %d\n", i, scan[i].name, MAC_ARR(scan[i].mac), scan[i].rssi);
+      //Serial.printf("%d %s " MAC_STR " %d\n", i, scan[i].name, MAC_ARR(scan[i].mac), scan[i].rssi);
     }
     ui_bt_list_end_update(count);
   }
@@ -265,7 +265,7 @@ void rpc_dispatch(const RpcHeader* hdr, const uint8_t* payload) {
     pongPckt = pingPckt;
     return;
   }
-  Serial.printf("%d RECV PCKT %02X|%02X|%02X|%02X\n", millis(), hdr->type, hdr->opcode, hdr->length, payload ? payload[0] : 0);
+  //Serial.printf("%d RECV PCKT %02X|%02X|%02X|%02X\n", millis(), hdr->type, hdr->opcode, hdr->length, payload ? payload[0] : 0);
   if (hdr->type == RPC_CMD)
     return;
   switch (hdr->opcode) {
@@ -309,7 +309,7 @@ void rpc_rx_byte(uint8_t b) {
       if (rx.hdr_pos == sizeof(RpcHeader)) {
 
         if (rx.hdr.magic != RPC_MAGIC || rx.hdr.version != RPC_VERSION || rx.hdr.length > RPC_MAX_PAYLOAD) {
-          Serial.println("RX ERR 1");
+          //Serial.println("RX ERR 1");
           rx.state = RX_WAIT_MAGIC;
           rxError = true;
           break;
@@ -329,7 +329,7 @@ void rpc_rx_byte(uint8_t b) {
 
     case RX_PAYLOAD:
       if (millis() > rx.payload_deadline) {
-        Serial.printf("RX ERR 2 %d/%d\n", rx.hdr.length, rx.payload_pos);
+        //Serial.printf("RX ERR 2 %d/%d\n", rx.hdr.length, rx.payload_pos);
         rx.state = RX_WAIT_MAGIC;
         rxError = true;
         break;
@@ -360,7 +360,7 @@ void rpc_rx_byte(uint8_t b) {
         if (crc_rx == crc_calc) {
           rpc_dispatch(&rx.hdr, rx.payload);
         } else {
-          Serial.println("RX ERR 3");
+          //Serial.println("RX ERR 3");
           rxError = true;
         }
 
