@@ -497,7 +497,7 @@ void setup() {
   c.idle_core_mask = (1 << portNUM_PROCESSORS) - 1;
   esp_task_wdt_reconfigure(&c);
   esp_task_wdt_add(NULL);                                           // Register the Arduino main task with the watchdog
-  xTaskCreatePinnedToCore(mp3Task, "MP3", 4056, NULL, 5, NULL, 1);  // 8 KB stack
+  xTaskCreatePinnedToCore(mp3Task, "MP3", 4096, NULL, 5, NULL, 1);  // 8 KB stack
 }
 
 void playTrack(uint16_t index) {
