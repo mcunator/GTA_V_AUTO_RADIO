@@ -697,12 +697,12 @@ void BluetoothA2DPSource::bt_app_av_state_connecting_hdlr(uint16_t event,
                 forceStartMedia();
             } else if (a2d->conn_stat.state ==
                        ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
+               // stop media just in case
+               esp_a2d_media_ctrl(ESP_A2D_MEDIA_CTRL_STOP);
                 // reset state for reconnect
                s_media_state = APP_AV_MEDIA_STATE_IDLE;
                s_a2d_state = APP_AV_STATE_UNCONNECTED;
 
-               // stop media just in case
-               esp_a2d_media_ctrl(ESP_A2D_MEDIA_CTRL_STOP);
             }
             break;
         }

@@ -21,6 +21,8 @@ using namespace esp_panel::board;
 
 ESP_Knob *knob;
 
+#define TIME_STR "%02d:%02d:%02d"
+#define TIME_FMT(t) t / 3600, (t % 3600) / 60, t % 60
 
 typedef enum {
   UI_NONE,
@@ -88,9 +90,12 @@ static void LongPressStartCb(void *button_handle, void *usr_data) {
   sendEvent(LONG_gesture);
 }
 static PlayerState_t g_state;
+static uint32_t playerHideChanges = 0;
+
 void ui_set_state(PlayerState_t state) {
-  if(g_state.currentFolder != state.currentFolder) {
+  if (g_state.currentFolder != state.currentFolder) {
     rpc_schedule_album_request();
+    playerHideChanges = millis();
   }
   g_state = state;
 }
@@ -394,9 +399,8 @@ void ui_change_image(const uint16_t *new_img) {
   my_img_dsc.data = (const uint8_t *)new_img;
   lv_img_set_src(img_album, &my_img_dsc);
 }
-
 void loop() {
-  esp_task_wdt_reset();  // Feed the watchdog for the UI task
+  esp_task_wdt_reset();                                            // Feed the watchdog for the UI task
   if (current_screen == UI_LOADING && rpc_intercom_is_active()) {  // communication ready
     ui_show_player();
   } else if (current_screen != UI_LOADING && !rpc_intercom_is_active()) {  // communication error
@@ -406,92 +410,105 @@ void loop() {
     while (xQueueReceive(gesturesQueue, &g, 0) == pdPASS) {
     }
 
-      switch (current_screen) {
-        case UI_NONE:
-        case UI_LOADING:
-          break;
-        case UI_NO_SD:
-          if(g_state.sd_mounted && g_state.has_data) {
-              ui_show_player();
-          }
-          break;
+    switch (current_screen) {
+      case UI_NONE:
+      case UI_LOADING:
+        break;
+      case UI_NO_SD:
+        if (g_state.sd_mounted && g_state.has_data) {
+          ui_show_player();
+        }
+        break;
 
-        case UI_PLAYER:
-          switch (g) {
-            case L_gesture: rpc_set_new_folder(-1); break;
-            case R_gesture: rpc_set_new_folder(1); break;
-            case TAP_gesture: rpc_set_new_track(1); break;
-            case TAPx2_gesture: rpc_set_new_track(-1); break;
-            case LONG_gesture:
-              ui_show_bt_list();
-              rpc_start_bt_scan();
-              rpc_bt_poll_start();
-              break;
-            default:
-             if(!g_state.sd_mounted || !g_state.has_data) {
-                ui_show_no_sd();
-             } else {
-                if(g_state.bt == BT_CONNECTED) {
-                  lv_img_set_src(bt_status, &connected);
-                } else  {
-                  lv_img_set_src(bt_status, &disconnected);
-                }
-                if(g_state.playback == PB_STOPPED) {
-                  lv_label_set_text(label_status, "Pause");
-                } else {
-                  #define TIME_STR "%02d:%02d:%02d"
-                  #define TIME_FMT(t)  t / 3600, (t % 3600) / 60, t % 60
-                    char durationTxt[128] = "";
-                    sprintf(durationTxt, TIME_STR " / " TIME_STR, TIME_FMT(g_state.currentTime), TIME_FMT(g_state.trackTime));
-                   lv_label_set_text(label_status, durationTxt);
-                }
-             }
+      case UI_PLAYER:
+        if (g != NO_gesture) {
+          playerHideChanges = millis();
+        }
+
+        switch (g) {
+          case L_gesture: rpc_set_new_folder(-1); break;
+          case R_gesture: rpc_set_new_folder(1); break;
+          case TAP_gesture: rpc_set_new_track(1); break;
+          case TAPx2_gesture: rpc_set_new_track(-1); break;
+          case LONG_gesture:
+            ui_show_bt_list();
+            rpc_start_bt_scan();
+            rpc_bt_poll_start();
             break;
-          }
-          break;
+          default:
+            if (!g_state.sd_mounted || !g_state.has_data) {
+              ui_show_no_sd();
+            } else {
+              if (g_state.bt == BT_CONNECTED) {
+                lv_img_set_src(bt_status, &connected);
+              } else {
+                lv_obj_clear_flag(bt_status, LV_OBJ_FLAG_HIDDEN);
+                lv_img_set_src(bt_status, &disconnected);
+                playerHideChanges = millis();
+              }
+              if (g_state.playback == PB_STOPPED) {
+                lv_label_set_text(label_status, "Pause");
+                playerHideChanges = millis();
+              } else {
+                char durationTxt[128] = "";
+                sprintf(durationTxt, TIME_STR " / " TIME_STR, TIME_FMT(g_state.currentTime), TIME_FMT(g_state.trackTime));
+                lv_label_set_text(label_status, durationTxt);
+              }
+              if (g_state.bt == BT_CONNECTED && g_state.playback != PB_STOPPED && millis() - playerHideChanges > 6000 && playerHideChanges != 0) {
+                playerHideChanges = 0;
+                lv_obj_add_flag(bt_status, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_add_flag(label_status, LV_OBJ_FLAG_HIDDEN);
+              } else if (playerHideChanges > 0) {
+                lv_obj_clear_flag(bt_status, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_clear_flag(label_status, LV_OBJ_FLAG_HIDDEN);
+              }
+            }
+            break;
+        }
+        break;
 
-        case UI_BT:
-          switch (g) {
-            case L_gesture:
-              if (bt_selected_item > 0) {
-                bt_selected_item--;
-              }
-              lvgl_port_lock(-1);
-              ui_update_bt_list_selection();
-              lvgl_port_unlock();
-              break;
-            case R_gesture:
-              if (bt_selected_item < (int)lv_obj_get_child_cnt(bt_list) - 1) {
-                bt_selected_item++;
-              }
-              lvgl_port_lock(-1);
-              ui_update_bt_list_selection();
-              lvgl_port_unlock();
-              break;
-            case TAP_gesture:
-              if (bt_selected_item >= 0) {
-                lv_obj_t *child = lv_obj_get_child(bt_list, bt_selected_item);
-                if (child) {
-                  if (bt_selected_item == lv_obj_get_child_cnt(bt_list) - 1) {
-                    rpc_delete_bonding();
-                  } else if (child->user_data) {
-                    rpc_save_bt_item((uint8_t *)((ScanItem_t *)child->user_data)->mac);
-                    rpc_bt_poll_stop();
-                    rpc_set_bt_end_scan();
-                    ui_bt_list_clear();
-                    ui_show_player();
-                  }
+      case UI_BT:
+        switch (g) {
+          case L_gesture:
+            if (bt_selected_item > 0) {
+              bt_selected_item--;
+            }
+            lvgl_port_lock(-1);
+            ui_update_bt_list_selection();
+            lvgl_port_unlock();
+            break;
+          case R_gesture:
+            if (bt_selected_item < (int)lv_obj_get_child_cnt(bt_list) - 1) {
+              bt_selected_item++;
+            }
+            lvgl_port_lock(-1);
+            ui_update_bt_list_selection();
+            lvgl_port_unlock();
+            break;
+          case TAP_gesture:
+            if (bt_selected_item >= 0) {
+              lv_obj_t *child = lv_obj_get_child(bt_list, bt_selected_item);
+              if (child) {
+                if (bt_selected_item == lv_obj_get_child_cnt(bt_list) - 1) {
+                  rpc_delete_bonding();
+                } else if (child->user_data) {
+                  rpc_save_bt_item((uint8_t *)((ScanItem_t *)child->user_data)->mac);
+                  rpc_bt_poll_stop();
+                  rpc_set_bt_end_scan();
+                  ui_bt_list_clear();
+                  ui_show_player();
                 }
               }
-              break;
-            case LONG_gesture:
-              rpc_bt_poll_stop();
-              rpc_set_bt_end_scan();
-              ui_bt_list_clear();
-              ui_show_player();
-              break;
-          }
-          break;
+            }
+            break;
+          case LONG_gesture:
+            rpc_bt_poll_stop();
+            rpc_set_bt_end_scan();
+            ui_bt_list_clear();
+            ui_show_player();
+            break;
+        }
+        break;
     }
   }
 
