@@ -10,9 +10,9 @@ Here's a concise overview of the repository:
 
 ## Components
 
-Rotary-screen - https://aliexpress.ru/item/1005007573828033.html , ESP32C3 inside
-MicroSD slot - https://aliexpress.ru/item/1005009166794342.html
-ESP32 devkit v1 - https://aliexpress.ru/item/1005006808476298.html
+- Rotary-screen - https://aliexpress.ru/item/1005007573828033.html , ESP32C3 inside
+- MicroSD slot - https://aliexpress.ru/item/1005009166794342.html
+- ESP32 devkit v1 - https://aliexpress.ru/item/1005006808476298.html
 
 ---
 
