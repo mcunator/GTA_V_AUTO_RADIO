@@ -68,16 +68,22 @@ static void sendEvent(Gestures_e g) {
 void sendTimerEvent(TimerHandle_t t) {
   sendEvent(encLastEvent);
 }
+static void scheduleSendLREvent(void) {
+ if(current_screen == UI_PLAYER) {
+    xTimerStart(encTimer, 0);
+    xTimerReset(encTimer, 0);
+  } else {
+    sendEvent(encLastEvent);
+  }
+}
 void onKnobLeftEventCallback(int count, void *usr_data) {
   encLastEvent = L_gesture;
-  xTimerStart(encTimer, 0);
-  xTimerReset(encTimer, 0);
+   scheduleSendLREvent();
 }
 
 void onKnobRightEventCallback(int count, void *usr_data) {
   encLastEvent = R_gesture;
-  xTimerStart(encTimer, 0);
-  xTimerReset(encTimer, 0);
+  scheduleSendLREvent();
 }
 
 static void SingleClickCb(void *button_handle, void *usr_data) {
@@ -381,7 +387,7 @@ void setup() {
   ui_init();
   lvgl_port_unlock();
 
-  encTimer = xTimerCreate("enc", 2, false, 0, sendTimerEvent);
+  encTimer = xTimerCreate("enc", 300, false, 0, sendTimerEvent);
   esp_task_wdt_config_t c;
   c.timeout_ms = 6000;
   c.trigger_panic = true;

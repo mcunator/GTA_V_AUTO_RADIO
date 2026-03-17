@@ -141,9 +141,9 @@ void handle_bt_connect(BluetoothA2DPSource* src, const RpcHeader* hdr, const uin
     if (src->is_connected()) {
       src->disconnect();
     }
-    src->set_auto_reconnect(true);
     bt_set_to_connect(pckt->bt.mac);
     src->connect_to(pckt->bt.mac);
+    src->set_auto_reconnect(true);
   } else {
     isOk = 0;
   }

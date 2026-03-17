@@ -35,11 +35,11 @@ int32_t feedBT(Frame *frame, int32_t frame_count) {
   int needsWait = 0;
 
   while (diff < frame_count) {
-    vTaskDelay(pdMS_TO_TICKS(2));
+    vTaskDelay(pdMS_TO_TICKS(10));
     diff = (A2DP_BUFFER_SIZE + writePtr - readPtr) % A2DP_BUFFER_SIZE;
     needsWait++;
     // No data for 20ms, feed silence
-    if (needsWait >= 4) {
+    if (needsWait >= 2) {
       frame[0].channel1 = 0;
       frame[0].channel2 = 0;
       return 1;
@@ -56,7 +56,7 @@ int32_t feedBT(Frame *frame, int32_t frame_count) {
       break;
     }
   }
-  return framedata;
+  return frame_count;
 }
 
 BluetoothA2DPSource *AudioOutputA2DP::source() {
@@ -73,8 +73,8 @@ AudioOutputA2DP::AudioOutputA2DP(const char *ssid) {
   a2dp_source.set_pin_code("0000", ESP_BT_PIN_TYPE_FIXED);
   a2dp_source.set_ssp_enabled(true);
   a2dp_source.set_volume(127);
-  A2DPNoVolumeControl *vc = new A2DPNoVolumeControl();
-  a2dp_source.set_volume_control(vc);
+  //A2DPNoVolumeControl *vc = new A2DPNoVolumeControl();
+  //a2dp_source.set_volume_control(vc);
 }
 
 AudioOutputA2DP::~AudioOutputA2DP() {

@@ -27,7 +27,12 @@ AudioOutputA2DP *a2dp;
 #define PATH_LEN 128
 
 #define DEFAULT_BUFFESR_SIZE (4096)
-const uint32_t bytes_per_sec = 176400;
+#define CONNECTABLE_FLIP_PERIOD 20000
+#define TRACK_STEP_TIME 120
+
+#define SPI_FREQ 50000000
+#define TIME_STR "%02d:%02d:%02d"
+#define TIME_FMT(t) t / 3600, (t % 3600) / 60, t % 60
 
 typedef struct {
   char path[PATH_LEN];
@@ -43,18 +48,6 @@ typedef struct {
   uint32_t time;
   uint32_t folder;
 } SavedState_t;
-
-#define TIME_STR "%02d:%02d:%02d"
-#define TIME_FMT(t) t / 3600, (t % 3600) / 60, t % 60
-
-static Folder folders[MAX_FOLDERS] = { 0 };
-static uint32_t startPlayingTime = 0;
-static int32_t additionalTimeOffset = 0;
-static uint32_t trackDuration_s = 0;
-static SavedState_t lastSaved = { 0 };
-
-QueueHandle_t mp3EventQueue;
-QueueHandle_t mp3CmdQueue;
 
 typedef enum {
   EVT_TRACK_FINISHED = 1,
@@ -84,6 +77,20 @@ typedef struct {
   uint16_t folder;
 } MP3Cmd_t;
 
+
+const uint32_t bytes_per_sec = 176400;
+static Folder folders[MAX_FOLDERS] = { 0 };
+static uint32_t startPlayingTime = 0;
+static int32_t additionalTimeOffset = 0;
+static uint32_t trackDuration_s = 0;
+static SavedState_t lastSaved = { 0 };
+
+QueueHandle_t mp3EventQueue;
+QueueHandle_t mp3CmdQueue;
+
+static uint8_t foundedDevices = 0;
+static ScanItem_t scanList[MAX_SCAN_ITEMS] = { 0 };
+
 uint16_t folderCount = 0;
 uint16_t currentFolder = 0;
 bool connected = false;
@@ -91,6 +98,7 @@ bool scanIsActive = false;
 bool isPlaying = false;
 
 static bool sdMounted = false;
+
 void sendTrackFinish() {
   AudioEvent ev;
   ev.type = EVT_TRACK_FINISHED;
@@ -104,24 +112,25 @@ uint32_t nowTime() {
 }
 
 void fillStateData(BluetoothA2DPSource *src, PlayerState_t *state) {
-  if (esp_bt_gap_get_bond_device_num() > 0) {
-    switch (src->get_connection_state()) {
-      case ESP_A2D_CONNECTION_STATE_CONNECTING:
-        state->bt = BT_CONNECTING;
-        break;
-      case ESP_A2D_CONNECTION_STATE_DISCONNECTED:
-      case ESP_A2D_CONNECTION_STATE_DISCONNECTING:
-        state->bt = BT_IDLE;
-        break;
-      case ESP_A2D_CONNECTION_STATE_CONNECTED:
-        state->bt = BT_CONNECTED;
-        break;
-    }
-  } else {
-    state->bt = BT_NO_DEVICE;
-    if (src->is_discovery_active()) {
-      state->bt = BT_DISCOVERING;
-    }
+  switch (src->get_connection_state()) {
+    case ESP_A2D_CONNECTION_STATE_CONNECTING:
+      state->bt = BT_CONNECTING;
+      break;
+    case ESP_A2D_CONNECTION_STATE_DISCONNECTED:
+    case ESP_A2D_CONNECTION_STATE_DISCONNECTING:
+      if (esp_bt_gap_get_bond_device_num() > 0) {
+        if (src->is_discovery_active()) {
+          state->bt = BT_DISCOVERING;
+        } else {
+          state->bt = BT_IDLE;
+        }
+      } else {
+        state->bt = BT_NO_DEVICE;
+      }
+      break;
+    case ESP_A2D_CONNECTION_STATE_CONNECTED:
+      state->bt = BT_CONNECTED;
+      break;
   }
   state->playback = isPlaying ? PB_PLAYING : PB_STOPPED;
   state->sd_mounted = sdMounted;
@@ -182,8 +191,6 @@ static char *bda2str(esp_bd_addr_t bda, char *str, size_t size) {
   return str;
 }
 
-static uint8_t foundedDevices = 0;
-static ScanItem_t scanList[MAX_SCAN_ITEMS] = { 0 };
 void bt_get_scan_list(uint8_t *listSize, ScanItem_t *list) {
   *listSize = foundedDevices;
   for (int i = 0; i < foundedDevices; i++) {
@@ -393,7 +400,8 @@ void mp3Task(void *pvParameters) {
     }
     if (player->isRunning() && player->loop()) {
       noPlaying = 0;
-      while (player->isRunning() && player->loop() && !a2dp->filled);
+      while (player->isRunning() && player->loop() && !a2dp->filled)
+        ;
     } else {
       noPlaying++;
       if (isPlaying && noPlaying > 300) {
@@ -402,10 +410,10 @@ void mp3Task(void *pvParameters) {
         sendTrackFinish();
       }
       if (!isPlaying) {
-        vTaskDelay(pdMS_TO_TICKS(100)); 
+        vTaskDelay(pdMS_TO_TICKS(100));
       }
     }
-    vTaskDelay(pdMS_TO_TICKS((A2DP_BUFFER_SIZE * 1000) / bytes_per_sec));
+    vTaskDelay(pdMS_TO_TICKS((A2DP_BUFFER_SIZE * 500) / bytes_per_sec));
   }
 }
 void readFile(fs::FS &fs, const char *path, SavedState_t *s) {
@@ -441,7 +449,7 @@ void setup() {
 
   // --- SD ---
   SPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
-  SPI.setFrequency(25000000);
+  SPI.setFrequency(SPI_FREQ);
 
   if (!sdMounted) {
     folderCount = 0;
@@ -451,7 +459,7 @@ void setup() {
       scanSD();
       printDB();
     }
-    if(sdMounted) {
+    if (sdMounted) {
       if (SPIFFS.begin(true)) {
         readFile(SPIFFS, "/time.txt", &lastSaved);
         lastSaved.time = lastSaved.time % (24 * 3600);
@@ -462,7 +470,7 @@ void setup() {
     }
   }
 
-  
+
   esp_err_t ret;
   ret = esp_bt_controller_mem_release(ESP_BT_MODE_BLE);
   Serial.printf("mem_release BLE: %s\n", esp_err_to_name(ret));
@@ -496,8 +504,8 @@ void setup() {
   c.trigger_panic = true;
   c.idle_core_mask = (1 << portNUM_PROCESSORS) - 1;
   esp_task_wdt_reconfigure(&c);
-  esp_task_wdt_add(NULL);                                           // Register the Arduino main task with the watchdog
-  xTaskCreatePinnedToCore(mp3Task, "MP3", 4096, NULL, 5, NULL, 1);  // 8 KB stack
+  esp_task_wdt_add(NULL);  // Register the Arduino main task with the watchdog
+  xTaskCreatePinnedToCore(mp3Task, "MP3", 4096, NULL, 1, NULL, 1);
 }
 
 void playTrack(uint16_t index) {
@@ -522,7 +530,7 @@ static uint8_t isScannable = 0;
 void connectFlip(void) {
   if (scanIsActive) return;  // don't touch BT mode while user scan is in progress
 
-  if (millis() - lastFlip > 10000 && !a2dp->source()->is_connected()) {
+  if (millis() - lastFlip > CONNECTABLE_FLIP_PERIOD && !a2dp->source()->is_connected()) {
     lastFlip = millis();
     if (!isScannable) {
       // discovery mode → scannable: become visible for incoming pairing
@@ -538,25 +546,15 @@ void connectFlip(void) {
       Serial.println("Set discovery");
       a2dp->source()->set_connectable(false);
       a2dp->source()->set_discoverability(ESP_BT_NON_DISCOVERABLE);
-      a2dp->source()->set_auto_reconnect(true);
       int dev_num = esp_bt_gap_get_bond_device_num();
       if (dev_num != ESP_FAIL && dev_num > 0) {
-        esp_bd_addr_t *dev_list = (esp_bd_addr_t *)malloc(dev_num * sizeof(esp_bd_addr_t));
-        if (dev_list) {
-          memset((uint8_t *)dev_list, 0, dev_num * sizeof(esp_bd_addr_t));
-          if (esp_bt_gap_get_bond_device_list(&dev_num, dev_list) == ESP_OK) {
-            a2dp->source()->connect_to(dev_list[0]);
-          }
-          free(dev_list);
-        }
+        a2dp->source()->set_connected(true);
       } else {
-        // no bonded devices — start inquiry to discover any available device
         esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, 10, 0);
       }
     }
   }
 }
-#define TRACK_STEP_TIME 120
 void loop() {
   esp_task_wdt_reset();  // Feed the watchdog for the main Arduino task
   AudioEvent ev;
@@ -583,7 +581,7 @@ void loop() {
         if (startPlayingTime == 0) {
           startPlayingTime = nowTime();
         }
-        if(connected) {
+        if (connected) {
           Serial.printf("Track %d finished\n", ev.folder);
           playTrack(currentFolder);
         }
