@@ -69,7 +69,7 @@ void sendTimerEvent(TimerHandle_t t) {
   sendEvent(encLastEvent);
 }
 static void scheduleSendLREvent(void) {
- if(current_screen == UI_PLAYER) {
+  if (current_screen == UI_PLAYER) {
     xTimerStart(encTimer, 0);
     xTimerReset(encTimer, 0);
   } else {
@@ -78,7 +78,7 @@ static void scheduleSendLREvent(void) {
 }
 void onKnobLeftEventCallback(int count, void *usr_data) {
   encLastEvent = L_gesture;
-   scheduleSendLREvent();
+  scheduleSendLREvent();
 }
 
 void onKnobRightEventCallback(int count, void *usr_data) {
@@ -462,6 +462,7 @@ void loop() {
               }
               if (g_state.bt == BT_CONNECTED && g_state.playback != PB_STOPPED && millis() - playerHideChanges > 6000 && playerHideChanges != 0) {
                 playerHideChanges = 0;
+                rpc_schedule_album_request();
                 lv_obj_add_flag(bt_status, LV_OBJ_FLAG_HIDDEN);
                 lv_obj_add_flag(label_status, LV_OBJ_FLAG_HIDDEN);
               } else if (playerHideChanges > 0) {
